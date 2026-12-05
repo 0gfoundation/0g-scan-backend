@@ -6,9 +6,13 @@ import {ScheduleRow} from "./ZGSupply";
  *
  * Each row is the amount still locked from that month's unlock onwards, in whole 0G,
  * copied from 3-1's Locked column as it stands. Circulating supply is the live total less
- * that and INFLATION_TIMING_RESERVE:
+ * that:
  *
- *     circulating = totalIssued - (locked + INFLATION_TIMING_RESERVE)
+ *     circulating = totalIssued - locked
+ *
+ * 3-1 also took a fixed 6,000,000 off, a correction for the inflation minted before TGE.
+ * Finance burned those tokens and on 2026-12-05 the CFO asked for the correction to go;
+ * nothing else in the formula changed.
  *
  * Kept as finance writes it -- the locked amount, not the unlocked one -- so a revised
  * schedule is a copy and not a conversion, and a figure that looks wrong can be read
@@ -16,11 +20,11 @@ import {ScheduleRow} from "./ZGSupply";
  *
  * Rows switch at 00:00 UTC on the 22nd: 3-1 puts each month's unlock on that day. The
  * label is 3-1's month and the date is the 22nd of it, so the Nov-26 row is in force from
- * 2026-11-22 to 2026-12-21. Past the final row the last one holds -- 0 locked, so only the
- * reserve still comes off, which is what finance asked for until they say otherwise.
+ * 2026-11-22 to 2026-12-21. Past the final row the last one holds -- 0 locked, so
+ * circulating is then the whole live total.
  *
- * Every row was checked against 3-1's own Subtract column: locked + 6,000,000 equals it in
- * all 35 rows, and locked falls every month.
+ * Every row was checked against 3-1's own Subtract column: locked + the 6,000,000
+ * correction equals it in all 35 rows, and locked falls every month.
  *
  * Updating this needs a deploy. A table that moves once a revision at most is not worth a
  * second place to look when a figure is wrong.
@@ -62,10 +66,3 @@ export const TOKEN_RELEASE_SCHEDULE: ScheduleRow[] = [
 	{timeline: "Aug-29", date: "2029-08-22", locked: "16214929"},
 	{timeline: "Sep-29", date: "2029-09-22", locked: "0"},
 ];
-
-/**
- * A fixed inflation timing reserve finance holds locked in the Community Rewards wallet,
- * in whole 0G. Subtracted on top of every row, and on its own once the schedule has run
- * out. A constant by finance's definition, so there is no wallet balance to read for it.
- */
-export const INFLATION_TIMING_RESERVE = "6000000";
