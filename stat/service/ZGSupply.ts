@@ -3,7 +3,7 @@ import {sumValidatorBalanceBigInt, ValidatorResponse} from "../model/ZG";
 import {parseEther} from "ethers/lib/utils";
 import {SupplyInfo} from "js-conflux-sdk/dist/types/rpc/types/formatter";
 import {ConfigInstance} from "../config/StatConfig";
-import {INFLATION_TIMING_RESERVE, TOKEN_RELEASE_SCHEDULE} from "./TokenReleaseSchedule";
+import {TOKEN_RELEASE_SCHEDULE} from "./TokenReleaseSchedule";
 import {Conflux} from "js-conflux-sdk";
 
 /*
@@ -124,7 +124,7 @@ export interface ScheduleRow {
  * The release schedule row in force: the latest one whose date has arrived.
  *
  * Past the final row the last one holds, so the table running out needs no special case --
- * nothing is locked by then and only the reserve still comes off.
+ * nothing is locked by then and circulating equals the total.
  */
 export function releaseSchedule(now = new Date()): {row?: ScheduleRow, message?: string} {
 	// Dates are YYYY-MM-DD, so they sort and compare as plain strings. UTC, to keep the
@@ -162,7 +162,7 @@ export async function calculateEvmPosSupply(balanceOfZero: bigint): Promise<Supp
 	// took circulating down 73% in October while the chain itself was fine.
 	const issued = ZGGenesisSupply + blockReward;
 
-	//     circulating = total - (locked this month + inflation timing reserve)
+	//     circulating = total - locked this month
 	//
 	// Finance's definition, written the way they state it. The total is the chain's and
 	// the locked amount is finance's -- vesting, treasury and unlock terms are written down
@@ -176,9 +176,8 @@ export async function calculateEvmPosSupply(balanceOfZero: bigint): Promise<Supp
 	// so there is nothing left for that list to do.
 	const {row: schedule, message: scheduleMessage} = releaseSchedule();
 	const scheduleLocked = schedule && BigInt(parseEther(schedule.locked));
-	const scheduleReserve = BigInt(parseEther(INFLATION_TIMING_RESERVE));
 	const remain = schedule
-		? issued - scheduleLocked - scheduleReserve
+		? issued - scheduleLocked
 		: undefined;
 
 	return {
@@ -195,7 +194,6 @@ export async function calculateEvmPosSupply(balanceOfZero: bigint): Promise<Supp
 		scheduleTimeline: schedule?.timeline,
 		scheduleDate: schedule?.date,
 		scheduleLocked,
-		scheduleReserve: schedule && scheduleReserve,
 		withdrawalMessage,
 		validatorMessage,
 		scheduleMessage,
