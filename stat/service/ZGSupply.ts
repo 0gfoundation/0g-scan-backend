@@ -145,6 +145,22 @@ export function releaseSchedule(now = new Date()): {row?: ScheduleRow, message?:
 // below no longer counts any ledger separately.
 const ZGGenesisSupply = BigInt(parseEther('1000000000'));
 
+/**
+ * Tokens finance has destroyed, taken off the total and so off circulating too.
+ *
+ * Listed by hand because the chain cannot tell them apart: a burn is a plain transfer to
+ * 0x0, and so is every staking deposit -- those reappear on the consensus layer, these do
+ * not. Each entry is one successful mainnet transaction, amount in wei exactly as sent.
+ * Add a row when finance burns again; nothing reads 0x0's balance.
+ */
+const BURNS: {txHash: string, block: number, wei: string}[] = [
+	// Both from the community pool 0x51e0…04c7 to 0x0, burning the inflation minted
+	// before TGE -- the reason 3-1 carried a 6M correction that has since been dropped.
+	{txHash: '0xac1a40842b9bedf8e4ad4f48aad51486eacbaa094a37ac55e4db7d61e1fc7d43', block: 52274073, wei: '8880000000000000000'},
+	{txHash: '0x842fde2ed3ba096a07de01bca03d963529ca0804c981733a43c699eec434f3a9', block: 52354083, wei: '4612505000000000000000000'},
+];
+const ZGBurned = BURNS.reduce((sum, b) => sum + BigInt(b.wei), BigInt(0));
+
 export async function calculateEvmPosSupply(balanceOfZero: bigint): Promise<SupplyInfo & any> {
 	const {total: blockWithdraw, rewards: blockReward, message: withdrawalMessage} = await sumWithdrawals();
 	const {balance: totalStakes, message: validatorMessage} = await sumValidatorBalance();
@@ -152,7 +168,7 @@ export async function calculateEvmPosSupply(balanceOfZero: bigint): Promise<Supp
 		console.log(`failed to sum contract balance:`, e);
 		return BigInt(0);
 	})
-	//     total       = genesis + everything minted since
+	//     total       = genesis + everything minted since - everything finance burned
 	//
 	// Issuance is all that moves the total, so nothing else has to be right for it to be
 	// right. Staking does not: burning into 0x0 to mint on the consensus layer moves a
@@ -160,7 +176,8 @@ export async function calculateEvmPosSupply(balanceOfZero: bigint): Promise<Supp
 	// `totalStakes` nor `balance(0x0)` appears. They used to, and the published figures
 	// inherited every outage those two had -- a `validatorRpc` that stopped answering
 	// took circulating down 73% in October while the chain itself was fine.
-	const issued = ZGGenesisSupply + blockReward;
+	// Burns are the one exception, and only because finance names them: see BURNS.
+	const issued = ZGGenesisSupply + blockReward - ZGBurned;
 
 	//     circulating = total - locked this month
 	//
@@ -188,6 +205,7 @@ export async function calculateEvmPosSupply(balanceOfZero: bigint): Promise<Supp
 		// Reported because the explorer charts it; no published figure depends on it.
 		totalStakes,
 		genesisSupply: ZGGenesisSupply,
+		sumBurned: ZGBurned,
 		totalCirculating: remain,
 		calculateEvmPosSupply: true,
 		totalIssued: issued,
