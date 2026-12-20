@@ -116,8 +116,10 @@ export interface ScheduleRow {
 	timeline?: string;
 	/** The date this row takes effect, YYYY-MM-DD, at 00:00 UTC. */
 	date: string;
-	/** Amount still locked from this date, in whole 0G, as finance's schedule states it. */
-	locked: string;
+	/** The schedule's projected Total Supply for this month, in whole 0G. */
+	total: string;
+	/** The schedule's Circulating Supply for this month, in whole 0G. */
+	circulating: string;
 }
 
 /**
@@ -180,19 +182,22 @@ export async function calculateEvmPosSupply(balanceOfZero: bigint): Promise<Supp
 	const issued = ZGGenesisSupply + blockReward - ZGBurned;
 
 	//     circulating = total - locked this month
+	//     locked      = the schedule row's total - its circulating
 	//
-	// Finance's definition, written the way they state it. The total is the chain's and
-	// the locked amount is finance's -- vesting, treasury and unlock terms are written down
-	// in their schedule and nowhere else -- so each half comes from whoever knows it.
-	// Taken from the same `issued` as totalIssued, so total - circulating is exactly the
-	// schedule's figure within one snapshot, which is how finance checks it.
+	// The total is the chain's and the locked amount is finance's -- vesting, treasury and
+	// unlock terms are written down in their schedule and nowhere else -- so each half
+	// comes from whoever knows it. The schedule's own total is a projection made before
+	// any burn and is used only to take that difference; it is never published. Taken from
+	// the same `issued` as totalIssued, so total - circulating is exactly the schedule's
+	// locked figure within one snapshot, which is how finance checks it.
 	//
 	// Not `total - sumContracts`, which this was once. That subtracted a list of nine
 	// contract addresses hard-coded in this file and never updated; against the September
 	// 2026 schedule it read 276M high. The schedule accounts for every locked allocation,
 	// so there is nothing left for that list to do.
 	const {row: schedule, message: scheduleMessage} = releaseSchedule();
-	const scheduleLocked = schedule && BigInt(parseEther(schedule.locked));
+	const scheduleLocked = schedule
+		&& BigInt(parseEther(schedule.total)) - BigInt(parseEther(schedule.circulating));
 	const remain = schedule
 		? issued - scheduleLocked
 		: undefined;
@@ -212,6 +217,8 @@ export async function calculateEvmPosSupply(balanceOfZero: bigint): Promise<Supp
 		scheduleTimeline: schedule?.timeline,
 		scheduleDate: schedule?.date,
 		scheduleLocked,
+		scheduleTotal: schedule && BigInt(parseEther(schedule.total)),
+		scheduleCirculating: schedule && BigInt(parseEther(schedule.circulating)),
 		withdrawalMessage,
 		validatorMessage,
 		scheduleMessage,
