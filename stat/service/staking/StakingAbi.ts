@@ -275,11 +275,15 @@ export function decodeStakingLog(log: RawLog): DecodedStakingEvent | null {
  * mainnet: operator and shares checked at block 1 -- the owner 0x711b...2522
  * holds all 500e18 shares of each.
  *
- * testnet: each pool also holds 500e18 shares at block 1, but not in the
- * owner's name, and later events show other addresses undelegating far more
- * than they ever delegated: testnet state predates its event history. So only
- * the addresses are seeded, which keeps their events from being filtered out;
- * shares are left to the refresher's reconciliation.
+ * testnet: each pool also holds 500e18 shares, written into the block 0 state,
+ * but not in the owner's name, and later events show other addresses
+ * undelegating far more than they ever delegated: testnet state predates its
+ * event history. So only the addresses are seeded, which keeps their events
+ * from being filtered out; the delegations are left to the refresher's
+ * reconciliation. That cannot find the 500e18: getDelegation() is 0 for the
+ * owner and for every address in the four pools' events, so no row can be
+ * written for them. They are declared as `unattributedShares` instead, which
+ * the total-shares check adds to the DB's sum.
  */
 export interface GenesisValidator {
     address: string
@@ -289,6 +293,11 @@ export interface GenesisValidator {
      * null when unknown, and then no shares are seeded
      */
     amount: string | null
+    /**
+     * shares in the pool's genesis total whose holder is unknown, wei. They are
+     * in delegatorShares() but in no staking_delegation row, for good.
+     */
+    unattributedShares?: string
 }
 
 export const GENESIS_VALIDATORS: {[network: string]: GenesisValidator[]} = {
@@ -311,6 +320,13 @@ export const GENESIS_VALIDATORS: {[network: string]: GenesisValidator[]} = {
         address,
         operator: '0x565e66aa2bcb27116937983f2f208efabf620ab2',
         amount: null,
+        unattributedShares: '500000000000000000000',
     })),
     none: [],
 };
+
+/** the part of a validator's delegatorShares() that no delegation row accounts for */
+export function unattributedGenesisShares(network: string, validator: string): bigint {
+    const g = GENESIS_VALIDATORS[network]?.find(v => v.address === validator);
+    return BigInt(g?.unattributedShares ?? 0);
+}

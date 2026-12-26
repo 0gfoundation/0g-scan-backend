@@ -4,7 +4,7 @@ import {StakingDelegation, StakingEvent, StakingEventType, StakingValidator} fro
 import {safeAddErrorLog} from "../../monitor/ErrorMonitor";
 import {SECOND} from "../common/utils";
 import {validatorRpcUrl} from "../ZGSupply";
-import {VALIDATOR_ABI} from "./StakingAbi";
+import {unattributedGenesisShares, VALIDATOR_ABI} from "./StakingAbi";
 import {getBlockRewardCursor} from "./StakingBlockSync";
 import {staticBatchProvider, withRateRetry} from "./StakingRpc";
 import {getStakingCursor, stakingOption, stakingRpcUrl, trackedBeacon, withStakingLock} from "./StakingSync";
@@ -211,9 +211,11 @@ async function checkOperatorShares(block: number) {
                 `select cast(coalesce(sum(shares), 0) as char) as total from ${StakingDelegation.getTableName()} where validator = ?`,
                 {type: QueryTypes.SELECT, replacements: [row.address]});
             const dbTotal = BigInt(total);
-            if (dbTotal !== BigInt(str(chainTotal))) {
+            // testnet's genesis stake is in the chain's total but has no known holder, hence no row
+            const unattributed = unattributedGenesisShares(stakingOption().genesis, row.address);
+            if (dbTotal + unattributed !== BigInt(str(chainTotal))) {
                 safeAddErrorLog('staking', 'total-shares', new Error(
-                    `${row.address} total shares db ${dbTotal} chain ${chainTotal} at ${block}`));
+                    `${row.address} total shares db ${dbTotal}${unattributed ? ` + genesis ${unattributed}` : ''} chain ${chainTotal} at ${block}`));
             }
         } catch (e) {
             console.log(`staking refresh: share check of ${row.address} failed:`, e?.message || e);
