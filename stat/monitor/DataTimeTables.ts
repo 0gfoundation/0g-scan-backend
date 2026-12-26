@@ -1,3 +1,5 @@
+import {KEY_PARTNER_STAT_DAY} from "../service/partner/PartnerChainStat";
+
 export const DataTimeTableList = {
 	cfx_holder_daily: {ignore: false,},
 	cfx_transfer_2:         {ignore: true,},
@@ -13,9 +15,11 @@ export const DataTimeTableList = {
 	daily_nft_holder: {ignore: false,},
 	daily_nft_stat: {ignore: false,},
 	// roster is a rolling window written by the same job as daily_partner_stat,
-	// so that table's freshness already covers it
+	// so that table's check already covers it
 	daily_partner_addr: {ignore: true,},
-	daily_partner_stat: {ignore: false,},
+	// a day without partner traffic writes no row, so the newest row's age says
+	// nothing about the job; its watermark advances every day regardless
+	daily_partner_stat: {ignore: false, kvTime: KEY_PARTNER_STAT_DAY,},
 	// gaps are legitimate here: a snapshot is skipped rather than faked when the
 	// job runs too far from the day boundary
 	daily_partner_tvl: {ignore: true,},
