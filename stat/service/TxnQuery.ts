@@ -119,6 +119,23 @@ export class TxnQuery{
     }
 }
 
+// At roughly 120 bytes a row this keeps a statement well under 1 MB.
+const GAS_CONSUMER_BATCH = 5000;
+
+/**
+ * One row per active sender, so the count is the chain's to decide: mainnet's
+ * 2026-07-01 no longer fit in max_allowed_packet as a single INSERT, and the daily stat
+ * retried that same day every hour for months without getting past it.
+ *
+ * Failing between batches is safe. statGasConsumer() resumes from the last stored
+ * window inclusive, so a half-written one is computed again and upserted over.
+ */
+async function saveGasConsumers(rows: IGasConsumer[]) {
+    for (let i = 0; i < rows.length; i += GAS_CONSUMER_BATCH) {
+        await GasConsumer.bulkCreate(rows.slice(i, i + GAS_CONSUMER_BATCH), {updateOnDuplicate: ['gas', 'updatedAt']});
+    }
+}
+
 export async function statGasConsumer(dt: Date) {
     let [lastDay, lastHour] = await Promise.all([
       GasConsumer.findOne({where: {statType: '1d'}, order:[['statTime', 'desc']], raw: true}),
@@ -142,7 +159,7 @@ export async function statGasConsumer(dt: Date) {
             const beanArr = statArr.map(row => {
                 return {addrId: row.fromId, gas: row.gas, statType: '1h', statTime: movingHT, endTime: endT} as IGasConsumer
             })
-            await GasConsumer.bulkCreate(beanArr, {updateOnDuplicate: ['gas', 'updatedAt']});
+            await saveGasConsumers(beanArr);
             movingHT.setHours(movingHT.getHours()+1);
         }
     }
@@ -175,7 +192,7 @@ export async function statGasConsumer(dt: Date) {
         const beanArr = sumList.map(({gas, addrId})=>{
             return {addrId, gas, statTime: movingDT, statType: '1d', endTime: endT} as GasConsumer;
         })
-        await GasConsumer.bulkCreate(beanArr, {updateOnDuplicate: ['gas', 'updatedAt']});
+        await saveGasConsumers(beanArr);
         movingDT.setDate(movingDT.getDate()+1);
     }
 }

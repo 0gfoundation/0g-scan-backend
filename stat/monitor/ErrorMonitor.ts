@@ -156,6 +156,30 @@ export async function safeAddErrorLog(module: string, biz: string, error: Error)
 	}
 }
 
+const MAX_DETAIL_FIELD = 1000;
+const MAX_DETAIL = 8000;
+
+function truncate(s: string, max: number): string {
+	return s.length > max ? `${s.substring(0, max)}...(${s.length} chars)` : s;
+}
+
+/**
+ * Bounded, because a Sequelize error carries its whole SQL three times over. When the
+ * error was that the SQL exceeded max_allowed_packet, saving the detail exceeded it
+ * too, so the failure was neither recorded nor alerted. Long strings are cut one by
+ * one first, which keeps the short fields after them -- code, sqlMessage -- readable.
+ */
+function buildDetail(error: Error): string {
+	let detail = JSON.stringify(error, (_, v) => typeof v === 'string' ? truncate(v, MAX_DETAIL_FIELD) : v, 4);
+	if (detail.length < 3) {
+		detail = `${error}`;
+	}
+	if (detail.length < 3) {
+		detail = `${error.message}\n${error.stack}`;
+	}
+	return truncate(detail, MAX_DETAIL);
+}
+
 async function addErrorLog(module: string, biz: string, error: Error) {
 	if (!ErrorLog.sequelize) {
 		return;
@@ -163,13 +187,7 @@ async function addErrorLog(module: string, biz: string, error: Error) {
 	if (biz.length > 256) {
 		biz = biz.substring(0, 256);
 	}
-	let detail = JSON.stringify(error, null, 4);
-	if (detail.length < 3) {
-		detail = `${error}`;
-	}
-	if (detail.length < 3) {
-		detail = `${error.message}\n${error.stack}`;
-	}
+	const detail = buildDetail(error);
 	let bean = await ErrorLog.findOne({where: {module, biz}}).catch(e=>{
 		console.log(`failed to find error log bean`, e.message);
 		return null;
@@ -188,5 +206,6 @@ async function addErrorLog(module: string, biz: string, error: Error) {
 			return [bean];
 		})
 	}
-	await reportError(bean, error)
+	// a failed upsert leaves no bean; the error still has to be alerted
+	await reportError(bean || {module, biz, detail, count: 1} as ErrorLog, error)
 }
