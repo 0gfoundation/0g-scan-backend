@@ -20,7 +20,7 @@ let sequelize: Sequelize;
 const STALE_AFTER_DAYS = 2;
 
 // 2. 报警函数
-function sendAlert(tableName, lastRecord, recordTime) {
+function sendAlert(tableName, lastRecord, recordTime, subject = '最后一条记录') {
 	// 带上真实滞后时长：原先是写死的"一天前"，无论落后 2 天还是 5 个月都一样，
 	// 看告警的人必须自己去查表才知道严重程度
 	const lagHours = moment().diff(recordTime, 'hours');
@@ -28,8 +28,8 @@ function sendAlert(tableName, lastRecord, recordTime) {
 	const lagText = days
 		? (hours ? `${days} 天 ${hours} 小时` : `${days} 天`)
 		: `${lagHours} 小时`;
-	const msg = `[ALERT] 表 ${tableName} 的最后一条记录已滞后 ${lagText}`
-		+ `（阈值 ${STALE_AFTER_DAYS} 天，最后记录时间 ${recordTime.format('YYYY-MM-DD HH:mm:ss')}）!`;
+	const msg = `[ALERT] 表 ${tableName} 的${subject}已滞后 ${lagText}`
+		+ `（阈值 ${STALE_AFTER_DAYS} 天，${subject}时间 ${recordTime.format('YYYY-MM-DD HH:mm:ss')}）!`;
 	console.error(msg);
 	console.error(`记录详情:`, JSON.stringify(lastRecord, null, 2));
 	// 这里可以加入邮件、短信等报警逻辑
@@ -53,6 +53,19 @@ async function getAllTables(schema: string) {
 	}).filter(BOOLEAN);
 }
 
+function checkRecordTime(tableName, lastRecord, recordTime, subject?: string) {
+	const staleBefore = moment().subtract(STALE_AFTER_DAYS, 'days');
+	if (recordTime.isBefore(staleBefore)) {
+		delayedCount ++;
+		sendAlert(tableName, lastRecord, recordTime, subject);
+	} else {
+		normalCount ++;
+		if (showNormalTable) {
+			console.log(`表 ${tableName} 最后记录时间正常: ${recordTime.format()}`);
+		}
+	}
+}
+
 // 4. 检查单个表
 async function checkTable(schema, tableName:string) {
 	try {
@@ -67,6 +80,21 @@ async function checkTable(schema, tableName:string) {
 		}
 		if (cfgEntry.ignore || isBakTable) {
 			ignoreCount ++;
+			return;
+		}
+
+		// 没有数据的日子不写行的任务，看表里最后一行分不清"没数据"和"任务停了"，改看它的 KV 水位
+		if (cfgEntry.kvTime) {
+			const saved = await KV.getString(cfgEntry.kvTime, '');
+			if (!saved) {
+				console.log(`表 ${tableName} 的任务水位 ${cfgEntry.kvTime} 还没有写入，跳过检查`);
+				return;
+			}
+			const watermark = moment(new Date(saved));
+			if (!watermark.isValid()) {
+				throw new Error(`任务水位 ${cfgEntry.kvTime} 不是合法时间: ${saved}`);
+			}
+			checkRecordTime(tableName, {[cfgEntry.kvTime]: saved}, watermark, '任务水位');
 			return;
 		}
 
@@ -126,18 +154,7 @@ async function checkTable(schema, tableName:string) {
 			return;
 		}
 
-		const staleBefore = moment().subtract(STALE_AFTER_DAYS, 'days');
-		const recordTime = moment(createdAt);
-
-		if (recordTime.isBefore(staleBefore)) {
-			delayedCount ++;
-			sendAlert(tableName, lastRecord, recordTime);
-		} else {
-			normalCount ++;
-			if (showNormalTable) {
-				console.log(`表 ${tableName} 最后记录时间正常: ${recordTime.format()}`);
-			}
-		}
+		checkRecordTime(tableName, lastRecord, moment(createdAt));
 	} catch (error) {
 		/*
 		 * 不再 rethrow。原先一张表出错会冒泡到 checkAllTableDataTime 的 try，
