@@ -160,6 +160,9 @@ const BURNS: {txHash: string, block: number, wei: string}[] = [
 	// before TGE -- the reason 3-1 carried a 6M correction that has since been dropped.
 	{txHash: '0xac1a40842b9bedf8e4ad4f48aad51486eacbaa094a37ac55e4db7d61e1fc7d43', block: 52274073, wei: '8880000000000000000'},
 	{txHash: '0x842fde2ed3ba096a07de01bca03d963529ca0804c981733a43c699eec434f3a9', block: 52354083, wei: '4612505000000000000000000'},
+	// Same route, 2026-12-31: keeps circulating at the December month-end under the
+	// 495,837,820 published in the ANNEX F v2 schedule.
+	{txHash: '0x08fbc365b9069ad651590a68298ef72b17cf45d7a76e389b5cf3db68f2e3b498', block: 54311869, wei: '340000000000000000000000'},
 ];
 const ZGBurned = BURNS.reduce((sum, b) => sum + BigInt(b.wei), BigInt(0));
 
