@@ -95,20 +95,26 @@ export class ContractTraceCreateQuery{
             }
         }
 
-        const hexArray = addressArray.map(addr => format.hexAddress(addr))
+        const hexArray: string[] = lodash.uniq(addressArray.map(addr => format.hexAddress(addr)))
         const map = await hex40IdMap(hexArray.map(hex => hex.substr(2)))
         if(!map.size) {
             return []
         }
 
-        const internalGenesisTraces = hexArray
-            .map(hex => this.getInternalGenesisTrace(hex))
-            .filter(Boolean)
-        if(internalGenesisTraces?.length === map.size) {
+        // Built from constants, with addresses already formatted. They must stay out of the
+        // id -> hex pass below, which reads `address` as a hex40 id: it turned every one of
+        // them into undefined, and the callers' cache lookups throw on that.
+        const internalGenesisTraces = []
+        const ids: number[] = []
+        hexArray.filter(hex => map.has(hex.substr(2))).forEach(hex => {
+            const trace = this.getInternalGenesisTrace(hex)
+            trace ? internalGenesisTraces.push(trace) : ids.push(map.get(hex.substr(2)))
+        })
+        if(!ids.length) {
             return internalGenesisTraces
         }
 
-        let list: any[] = await TraceCreateContract.findAll({
+        const list: any[] = await TraceCreateContract.findAll({
             attributes: [
                 ['to', 'address'],
                 'epochNumber',
@@ -116,13 +122,9 @@ export class ContractTraceCreateQuery{
                 'from',
                 ['blockTime', 'timestamp']
             ],
-            where: {to: {[Op.in]: [...map.values()]}},
+            where: {to: {[Op.in]: ids}},
             raw: true
         })
-
-        if(internalGenesisTraces?.length){
-            list = [...list, ...internalGenesisTraces]
-        }
 
         if(list?.length){
             const ids = new Set<number>()
@@ -138,7 +140,7 @@ export class ContractTraceCreateQuery{
             })
         }
 
-        return list
+        return [...list, ...internalGenesisTraces]
     }
 
     private getInternalGenesisTrace(address){
