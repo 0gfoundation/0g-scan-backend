@@ -275,10 +275,16 @@ export async function checkVerifyStatus(ctx) {
 }
 
 export async function verifyProxyContract(ctx) {
-    const {address, expectedimplementation} = ctx.request.query;
+    const {address} = ctx.request.query;
+    // `expectedimplementation=` has always meant "not given"
+    const expectedImpl = ctx.request.query.expectedimplementation || undefined;
     checkPresent({address}, ['address']);
+    // Nothing downstream rejects these: patchFormat() makes format.address return what it
+    // cannot parse, so any string was stored in proxy_verify until one outgrew the column.
+    mustBeAddressParamIfPresent({address, expectedimplementation: expectedImpl},
+        StatApp.networkId, StatApp.isEVM, 'address', 'expectedimplementation');
 
-    const options = {address, expectedImpl: expectedimplementation};
+    const options = {address, expectedImpl};
     const submitResp = await getApiService().contractQuery.submitVerifyProxy(options);
 
     setBody(ctx, submitResp.guid);

@@ -18,6 +18,7 @@ import {
     checkSolcVersion,
     checkVyperVersion,
     checkLibrary,
+    parseStandardJson,
     checkEVMVersion,
     checkLicense,
     splitFullyQualifiedName,
@@ -656,9 +657,9 @@ export class ContractQuery {
             const versions = await this.listSolcVersions();
             compilerVersion = checkSolcVersion(compilerVersion, versions);
             if(codeFormat === CONST.CONTRACT_CODE_FORMAT_INFO.SOLIDITY_STANDARD_JSON_INPUT.code){
-                jsonInput = JSON.parse(sourceCode);
-                optimizationUsed = jsonInput.settings.optimizer.enabled;
-                runs = jsonInput.settings.optimizer.runs;
+                jsonInput = parseStandardJson(sourceCode);
+                optimizationUsed = jsonInput.settings?.optimizer?.enabled;
+                runs = jsonInput.settings?.optimizer?.runs;
             }
             const optimize = checkSolcOptimization(optimizationUsed, runs);
             optimizationUsed = optimize.optimizationUsed;
@@ -671,8 +672,8 @@ export class ContractQuery {
             const versions = await this.listVyperVersions();
             compilerVersion = checkVyperVersion(compilerVersion, versions);
             if(codeFormat === CONST.CONTRACT_CODE_FORMAT_INFO.VYPER_JSON.code) {
-                jsonInput = JSON.parse(sourceCode);
-                optimizationUsed = jsonInput.settings.optimize;
+                jsonInput = parseStandardJson(sourceCode);
+                optimizationUsed = jsonInput.settings?.optimize;
             }
             optimizationUsed = checkVyperOptimization(optimizationUsed);
             const fqn = splitFullyQualifiedName(fullQualifiedName);

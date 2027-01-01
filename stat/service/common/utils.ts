@@ -438,12 +438,17 @@ export function list2map(arr:any[], key:string) {
     return ret;
 }
 
+/*
+ * The check* functions below judge what a caller submitted for verification, so they
+ * throw ParameterError: answered as a bad request, not recorded or alerted as a 500.
+ * Every typo and every `v0.8.20 && id` used to page us, under a new key each time.
+ */
 export function checkCodeFormat(codeFormat) {
     if(!codeFormat) {
-        throw new Error('code format required')
+        throw new Errors.ParameterError('code format required')
     }
     if(!CONST.CONTRACT_CODE_FORMATS.includes(codeFormat)) {
-        throw new Error(`code format ${codeFormat} not supported`)
+        throw new Errors.ParameterError(`code format ${codeFormat} not supported`)
     }
 }
 
@@ -463,22 +468,30 @@ function ownVersion(versions, key) {
     return Object.prototype.hasOwnProperty.call(versions, key) ? versions[key] : undefined
 }
 
+// An empty list rejects every version, and that is our fault rather than the caller's.
+function checkLoaded(compiler, versions) {
+    if(!Object.keys(versions).length) {
+        throw new Error(`${compiler} versions are not loaded`)
+    }
+}
+
 export function checkSolcVersion(requestVersion, versions) {
+    checkLoaded('solc', versions)
     if(!requestVersion) {
-        throw new Error('solc version required')
+        throw new Errors.ParameterError('solc version required')
     }
 
     if(!requestVersion.startsWith('v')) {
         const version = ownVersion(versions, requestVersion)
         if(!version) {
-            throw new Error(`solc version ${requestVersion} not supported`)
+            throw new Errors.ParameterError(`solc version ${requestVersion} not supported`)
         }
         return version
     }
 
     const version = Object.values(versions).find(version => requestVersion === version)
     if(!version) {
-        throw new Error(`solc version ${requestVersion} not supported`)
+        throw new Errors.ParameterError(`solc version ${requestVersion} not supported`)
     }
     return version
 }
@@ -487,10 +500,10 @@ export function checkSolcOptimization(optimizationUsed, runs) {
     optimizationUsed = optimizationUsed === undefined || optimizationUsed === null ? 0 : Number(optimizationUsed);
     runs = runs === undefined || runs === null ? 200 : Number(runs);
     if(optimizationUsed !== 0 && optimizationUsed !== 1){
-        throw new Error(`Invalid parameter <optimizationUsed> with value [${optimizationUsed}], expect 0 or 1`);
+        throw new Errors.ParameterError(`Invalid parameter <optimizationUsed> with value [${optimizationUsed}], expect 0 or 1`);
     }
     if(optimizationUsed === 1 && (!Number.isInteger(runs) || runs < 0)){
-        throw new Error(`Invalid parameter <runs> with value [${runs}], expect runs >= 0`);
+        throw new Errors.ParameterError(`Invalid parameter <runs> with value [${runs}], expect runs >= 0`);
     }
     return {optimizationUsed, runs}
 }
@@ -498,22 +511,23 @@ export function checkSolcOptimization(optimizationUsed, runs) {
 // requestVersion: 0.3.10
 // requestVersion: vyper:0.3.10
 export function checkVyperVersion(requestVersion, versions) {
+    checkLoaded('vyper', versions)
     if(!requestVersion) {
-        throw new Error('vyper version required')
+        throw new Errors.ParameterError('vyper version required')
     }
 
     if(!requestVersion.startsWith('vyper')) {
         // same inherited-key hazard as checkSolcVersion, see ownVersion above
         const verInfo = ownVersion(versions, requestVersion)
         if(!verInfo) {
-            throw new Error(`vyper version ${requestVersion} not supported`)
+            throw new Errors.ParameterError(`vyper version ${requestVersion} not supported`)
         }
         return `${requestVersion}+commit.${verInfo.commit}`
     }
 
     const verInfo: any = Object.values(versions).find((version: any) => requestVersion === version.desc)
     if(!verInfo) {
-        throw new Error(`vyper version ${requestVersion} not supported`)
+        throw new Errors.ParameterError(`vyper version ${requestVersion} not supported`)
     }
     return `${requestVersion.substring(6)}+commit.${verInfo.commit}`
 }
@@ -540,7 +554,7 @@ export function checkVyperOptimization(optimizationUsed) {
     }
 
     if(!CONST.VYPER_SETTING_OPTIMIZE.includes(optimizationUsed)){
-        throw new Error(`Invalid parameter <optimiz> with value [${optimizationUsed}], expect one of ${CONST.VYPER_SETTING_OPTIMIZE.join(',')}`);
+        throw new Errors.ParameterError(`Invalid parameter <optimiz> with value [${optimizationUsed}], expect one of ${CONST.VYPER_SETTING_OPTIMIZE.join(',')}`);
     }
     return optimizationUsed
 }
@@ -550,7 +564,7 @@ export function checkLibrary(libMap) {
     Object.keys(libMap).forEach(library => {
         const {name, address} = libMap[library];
         if ((name && !address) || (!name && address)) {
-            throw new Error(`a matching pair required, libraryname ${name} libraryaddress ${address}`);
+            throw new Errors.ParameterError(`a matching pair required, libraryname ${name} libraryaddress ${address}`);
         }
         if (name && address) {
             libraries[name] = address;
@@ -565,9 +579,12 @@ export async function checkEVMVersion(evmVersion) {
     }
 
     const value = await KV.getString(KEY_EVM_VERSIONS, '')
+    if(!value) {
+        throw new Error('EVM versions are not loaded')
+    }
     const evmVersions = value.split(',')
     if(!lodash.includes(evmVersions, evmVersion)) {
-        throw new Error(`EVM version ${evmVersion} not supported`)
+        throw new Errors.ParameterError(`EVM version ${evmVersion} not supported`)
     }
 
     return evmVersion
@@ -580,10 +597,23 @@ export function checkLicense(licenseType) {
 
     licenseType = licenseType === undefined || licenseType === null ? min : Number(licenseType);
     if(licenseType< min || licenseType > max){
-        throw new Error(`Invalid parameter <licenseType> with value [${licenseType}], expect licenseType between ${min} and ${max}`);
+        throw new Errors.ParameterError(`Invalid parameter <licenseType> with value [${licenseType}], expect licenseType between ${min} and ${max}`);
     }
 
     return licenseType
+}
+
+export function parseStandardJson(sourceCode) {
+    let input
+    try {
+        input = JSON.parse(sourceCode)
+    } catch (e) {
+        throw new Errors.ParameterError(`sourceCode is not valid JSON: ${e.message}`)
+    }
+    if(!lodash.isPlainObject(input)) {
+        throw new Errors.ParameterError('sourceCode is not a standard JSON input object')
+    }
+    return input
 }
 
 export function splitFullyQualifiedName(fullyQualifiedName){
